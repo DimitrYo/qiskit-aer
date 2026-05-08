@@ -24,9 +24,11 @@ export QISKIT_AER_PACKAGE_NAME="qiskit-aer-gpu"
 export AER_ENABLE_CUTENSORNET="1"
 export DISABLE_CONAN="ON"
 
-# Збірка "inplace" щоб бінарні файли були в локальній папці qiskit_aer/
-# Це вирішує проблему ModuleNotFoundError при запуску з кореня
-python3 setup.py build_ext --inplace -- -GNinja
+# Примушуємо CMake ігнорувати Windows-шляхи Anaconda
+export CMAKE_PREFIX_PATH="/usr"
+
+# Збірка "inplace"
+python3 setup.py build_ext --inplace -- -GNinja -DCMAKE_FIND_ROOT_PATH="/usr"
 
 # Остаточне встановлення у venv
 pip install --no-build-isolation -e .
