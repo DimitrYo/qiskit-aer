@@ -24,14 +24,17 @@ export QISKIT_AER_PACKAGE_NAME="qiskit-aer-gpu"
 export AER_ENABLE_CUTENSORNET="1"
 export DISABLE_CONAN="ON"
 
+# Вказуємо CMake, де шукати бібліотеки Python (наш venv)
+export AER_PYTHON_CUDA_ROOT="$PWD/venv_wsl"
+
 # Примушуємо CMake ігнорувати Windows-шляхи Anaconda
 export CMAKE_PREFIX_PATH="/usr"
 
 # Збірка "inplace"
-python3 setup.py build_ext --inplace -- -GNinja -DCMAKE_FIND_ROOT_PATH="/usr"
-
-# Остаточне встановлення у venv
-pip install --no-build-isolation -e .
-
-echo "--- Запуск тесту ---"
-python3 tests_gpu_mps/benchmark_qaoa.py
+if python3 setup.py build_ext --inplace -- -GNinja -DCMAKE_FIND_ROOT_PATH="/usr"; then
+    echo "--- Збірка успішна! ---"
+    exit 0
+else
+    echo "--- Помилка збірки! ---"
+    exit 1
+fi
