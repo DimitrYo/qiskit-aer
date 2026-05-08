@@ -676,7 +676,7 @@ void MPS::common_apply_2_qubit_gate(
 #ifdef AER_THRUST_CUDA
   double discarded_value = MPS_Tensor::Decompose(
       temp, left_gamma, lambda, right_gamma, MPS::mps_lapack_, MPS::mps_device_,
-      num_qubits_, cuda_stream, cutensor_handle);
+      num_qubits_, cuda_stream, cutensor_handle, cutensor_workspace);
 #else
   double discarded_value = MPS_Tensor::Decompose(temp, left_gamma, lambda,
                                                  right_gamma, MPS::mps_lapack_);

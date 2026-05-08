@@ -62,6 +62,8 @@ void validate_SVdD_result(const cmatrix_t &A, const cmatrix_t &U,
 #include <cutensornet.h>
 #include <vector>
 
+struct cutensornet_workspace_t;
+
 #define HANDLE_ERROR(x)                                                        \
   {                                                                            \
     const auto err = x;                                                        \
@@ -86,7 +88,8 @@ void validate_SVdD_result(const cmatrix_t &A, const cmatrix_t &U,
 // cutensor call
 void cutensor_csvd_wrapper(cmatrix_t &C, cmatrix_t &U, rvector_t &S,
                            cmatrix_t &V, cudaStream_t &stream,
-                           cutensornetHandle_t &handle);
+                           cutensornetHandle_t &handle,
+                           cutensornet_workspace_t &workspace);
 
 #endif // AER_THRUST_CUDA
 

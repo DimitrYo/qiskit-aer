@@ -67,6 +67,21 @@ enum Gates {
 enum class Sample_measure_alg { APPLY_MEASURE, PROB, MEASURE_ALL, HEURISTIC };
 enum class MPS_swap_direction { SWAP_LEFT, SWAP_RIGHT };
 
+#ifdef AER_THRUST_CUDA
+struct cutensornet_workspace_t {
+  cutensornetWorkspaceDescriptor_t workDesc = nullptr;
+  void* devWork = nullptr;
+  uint64_t devWorkSize = 0;
+  void* hostWork = nullptr;
+  uint64_t hostWorkSize = 0;
+  void* D_A = nullptr;
+  void* D_U = nullptr;
+  void* D_S = nullptr;
+  void* D_V = nullptr;
+  uint64_t maxMatrixSize = 0;
+};
+#endif // AER_THRUST_CUDA
+
 //=========================================================================
 // MPS class
 //=========================================================================
@@ -91,13 +106,23 @@ public:
       cutensornetCreate(&cutensor_handle);
       cublasCreate(&cublas_handle);
       cublasSetStream(cublas_handle, cuda_stream);
+      cutensornetCreateWorkspaceDescriptor(cutensor_handle, &cutensor_workspace.workDesc);
     }
 #endif // AER_THRUST_CUDA
   }
   ~MPS() {
 #ifdef AER_THRUST_CUDA
-    if (cutensor_handle)
+    if (cutensor_handle) {
+      if (cutensor_workspace.workDesc)
+        cutensornetDestroyWorkspaceDescriptor(cutensor_workspace.workDesc);
+      if (cutensor_workspace.devWork) cudaFree(cutensor_workspace.devWork);
+      if (cutensor_workspace.hostWork) free(cutensor_workspace.hostWork); // or cudaFreeHost
+      if (cutensor_workspace.D_A) cudaFree(cutensor_workspace.D_A);
+      if (cutensor_workspace.D_U) cudaFree(cutensor_workspace.D_U);
+      if (cutensor_workspace.D_S) cudaFree(cutensor_workspace.D_S);
+      if (cutensor_workspace.D_V) cudaFree(cutensor_workspace.D_V);
       cutensornetDestroy(cutensor_handle);
+    }
     if (cublas_handle)
       cublasDestroy(cublas_handle);
     if (cuda_stream)
@@ -574,6 +599,7 @@ private:
   cudaStream_t cuda_stream;
   cutensornetHandle_t cutensor_handle;
   cublasHandle_t cublas_handle;
+  cutensornet_workspace_t cutensor_workspace;
 #endif // AER_THRUST_CUDA
 
   struct ordering {

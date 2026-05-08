@@ -691,7 +691,8 @@ double MPS_Tensor::Decompose(MPS_Tensor &temp, MPS_Tensor &left_gamma,
                              rvector_t &lambda, MPS_Tensor &right_gamma,
                              bool mps_lapack, std::string mps_device,
                              uint_t num_qubits, cudaStream_t &cuda_stream,
-                             cutensornetHandle_t &cutensor_handle)
+                             cutensornetHandle_t &cutensor_handle,
+                             cutensornet_workspace_t &cutensor_workspace)
 #else
 double MPS_Tensor::Decompose(MPS_Tensor &temp, MPS_Tensor &left_gamma,
                              rvector_t &lambda, MPS_Tensor &right_gamma,
@@ -720,7 +721,8 @@ double MPS_Tensor::Decompose(MPS_Tensor &temp, MPS_Tensor &left_gamma,
   // In this particular case CPU was `Zen+` and GPU was `NVIDIA Ampere`.
   if ((num_qubits > 13) && (mps_device.compare("GPU") == 0) &&
       ((C.GetRows() * C.GetColumns()) > 8401)) {
-    cutensor_csvd_wrapper(C, U, S, V, cuda_stream, cutensor_handle);
+    cutensor_csvd_wrapper(C, U, S, V, cuda_stream, cutensor_handle,
+                          cutensor_workspace);
   } else {
     csvd_wrapper(C, U, S, V, mps_lapack);
   }
