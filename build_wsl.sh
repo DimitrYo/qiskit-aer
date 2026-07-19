@@ -31,7 +31,7 @@ export AER_PYTHON_CUDA_ROOT="$PWD/venv_wsl"
 export CMAKE_PREFIX_PATH="/usr"
 
 # Збірка "inplace"
-if python3 setup.py build_ext --inplace -- -GNinja -DCMAKE_FIND_ROOT_PATH="/usr"; then
+if python3 setup.py build_ext --inplace -- -GNinja -DCMAKE_FIND_ROOT_PATH="/usr" -DAER_PYTHON_CUDA_ROOT="$PWD/venv_wsl"; then
     echo "--- Збірка успішна! ---"
     exit 0
 else
