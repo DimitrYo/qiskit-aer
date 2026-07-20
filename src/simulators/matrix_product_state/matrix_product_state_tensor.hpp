@@ -721,6 +721,7 @@ double MPS_Tensor::Decompose(MPS_Tensor &temp, MPS_Tensor &left_gamma,
   // In this particular case CPU was `Zen+` and GPU was `NVIDIA Ampere`.
   if ((num_qubits > 13) && (mps_device.compare("GPU") == 0) &&
       ((C.GetRows() * C.GetColumns()) > 8401)) {
+    cutensor_workspace.truncation_threshold = truncation_threshold_;
     cutensor_csvd_wrapper(C, U, S, V, cuda_stream, cutensor_handle,
                           cutensor_workspace);
   } else {
