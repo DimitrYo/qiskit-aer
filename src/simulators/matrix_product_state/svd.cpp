@@ -785,10 +785,29 @@ void cutensor_csvd_wrapper(cmatrix_t &A, cmatrix_t &U, rvector_t &S,
       handle, workspace.workDesc, CUTENSORNET_MEMSPACE_HOST,
       CUTENSORNET_WORKSPACE_SCRATCH, hostWork, hostWorkspaceSize));
 
-  // Requesting for Exact SVD.
+  // Requesting SVD with optional Truncation Config & rSVD algorithm
+  cutensornetTensorSVDConfig_t svdConfig = NULL;
+  HANDLE_ERROR(cutensornetCreateTensorSVDConfig(handle, &svdConfig));
+
+  if (workspace.truncation_threshold > 0.0) {
+    double rel_cutoff = workspace.truncation_threshold;
+    HANDLE_ERROR(cutensornetTensorSVDConfigSetAttribute(
+        handle, svdConfig, CUTENSORNET_TENSOR_SVD_CONFIG_REL_CUTOFF, &rel_cutoff, sizeof(rel_cutoff)));
+  }
+
+  if (workspace.use_rsvd) {
+    cutensornetTensorSVDAlgo_t algo = CUTENSORNET_TENSOR_SVD_ALGO_GESVDR;
+    HANDLE_ERROR(cutensornetTensorSVDConfigSetAttribute(
+        handle, svdConfig, CUTENSORNET_TENSOR_SVD_CONFIG_ALGO, &algo, sizeof(algo)));
+  }
+
   HANDLE_ERROR(cutensornetTensorSVD(handle, descTensorA, D_A, descTensorU, D_U,
-                                    D_S, descTensorV, D_V, NULL, NULL, workspace.workDesc,
+                                    D_S, descTensorV, D_V, svdConfig, NULL, workspace.workDesc,
                                     stream));
+
+  if (svdConfig) {
+    HANDLE_ERROR(cutensornetDestroyTensorSVDConfig(svdConfig));
+  }
 
   HANDLE_CUDA_ERROR(
       cudaMemcpyAsync(cutensor_U, D_U, sizeU, cudaMemcpyDeviceToHost));

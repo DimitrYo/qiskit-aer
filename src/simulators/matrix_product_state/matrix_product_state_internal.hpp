@@ -79,6 +79,8 @@ struct cutensornet_workspace_t {
   void* D_S = nullptr;
   void* D_V = nullptr;
   uint64_t maxMatrixSize = 0;
+  bool use_rsvd = false;
+  double truncation_threshold = 0.0;
 };
 #endif // AER_THRUST_CUDA
 
