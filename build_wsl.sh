@@ -3,6 +3,9 @@
 export PATH=/usr/local/cuda/bin:$PATH
 export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
 echo "--- Підготовка середовища WSL ---"
 # Створення venv якщо його немає
 if [ ! -d "venv_wsl" ]; then

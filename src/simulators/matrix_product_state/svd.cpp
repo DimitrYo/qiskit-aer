@@ -810,11 +810,13 @@ void cutensor_csvd_wrapper(cmatrix_t &A, cmatrix_t &U, rvector_t &S,
   }
 
   HANDLE_CUDA_ERROR(
-      cudaMemcpyAsync(cutensor_U, D_U, sizeU, cudaMemcpyDeviceToHost));
+      cudaMemcpyAsync(cutensor_U, D_U, sizeU, cudaMemcpyDeviceToHost, stream));
   HANDLE_CUDA_ERROR(
-      cudaMemcpyAsync(cutensor_S, D_S, sizeS, cudaMemcpyDeviceToHost));
+      cudaMemcpyAsync(cutensor_S, D_S, sizeS, cudaMemcpyDeviceToHost, stream));
   HANDLE_CUDA_ERROR(
-      cudaMemcpyAsync(cutensor_V, D_V, sizeV, cudaMemcpyDeviceToHost));
+      cudaMemcpyAsync(cutensor_V, D_V, sizeV, cudaMemcpyDeviceToHost, stream));
+
+  HANDLE_CUDA_ERROR(cudaStreamSynchronize(stream));
 
   S.clear();
   for (int i = 0; i < min_dim; i++)
