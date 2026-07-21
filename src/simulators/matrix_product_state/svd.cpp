@@ -51,6 +51,35 @@ void record_cutensor_csvd_event(int64_t rows, int64_t cols) {
   event_stream << "{\"event\":\"cutensor_csvd_wrapper\",\"rows\":"
                << rows << ",\"columns\":" << cols << "}\n";
 }
+
+// This diagnostic is deliberately separate from the successful-submission
+// event above.  A decision record must not be mistaken for evidence that
+// cuTensorNet accepted work; it only explains why the dispatch selected the
+// wrapper or the CPU SVD implementation.
+void record_cutensor_svd_decision_event(const std::string &decision,
+                                        const std::string &reason,
+                                        const std::string &device,
+                                        uint_t num_qubits, int64_t rows,
+                                        int64_t columns) {
+  const char *event_path = std::getenv("AER_CUTENSOR_SVD_DECISIONS_PATH");
+  if (event_path == nullptr || *event_path == '\0') {
+    return;
+  }
+  std::ofstream event_stream(event_path, std::ios::out | std::ios::app);
+  if (!event_stream) {
+    std::cerr << "WARNING: unable to record cuTensorNet SVD decision at "
+              << event_path << std::endl;
+    return;
+  }
+  // Aer supplies device values from its closed configuration vocabulary
+  // (CPU/GPU), so no user-provided content is interpolated into the JSON.
+  event_stream << "{\"event\":\"cutensor_svd_decision\",\"decision\":\""
+               << decision << "\",\"reason\":\"" << reason
+               << "\",\"device\":\"" << device
+               << "\",\"num_qubits\":" << num_qubits
+               << ",\"rows\":" << rows << ",\"columns\":" << columns
+               << "}\n";
+}
 #endif // AER_THRUST_CUDA
 
 // default values

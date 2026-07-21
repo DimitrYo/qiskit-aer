@@ -719,12 +719,27 @@ double MPS_Tensor::Decompose(MPS_Tensor &temp, MPS_Tensor &left_gamma,
   // difference between the speed of CPU and GPU involved. Even if matrices
   // are big, they are not big enough to make speed of PICe a bottleneck.
   // In this particular case CPU was `Zen+` and GPU was `NVIDIA Ampere`.
-  if ((num_qubits > 13) && (mps_device.compare("GPU") == 0) &&
-      ((C.GetRows() * C.GetColumns()) > 8401)) {
+  const int64_t svd_rows = C.GetRows();
+  const int64_t svd_columns = C.GetColumns();
+  const bool qubit_gate_passed = num_qubits > 13;
+  const bool gpu_device_selected = mps_device.compare("GPU") == 0;
+  const bool matrix_gate_passed =
+      (svd_rows * svd_columns) > 8401;
+  if (qubit_gate_passed && gpu_device_selected && matrix_gate_passed) {
+    record_cutensor_svd_decision_event("cutensor_csvd_wrapper", "eligible",
+                                       mps_device, num_qubits, svd_rows,
+                                       svd_columns);
     cutensor_workspace.truncation_threshold = truncation_threshold_;
     cutensor_csvd_wrapper(C, U, S, V, cuda_stream, cutensor_handle,
                           cutensor_workspace);
   } else {
+    const char *reason = !qubit_gate_passed
+                             ? "num_qubits_not_above_13"
+                             : (!gpu_device_selected
+                                    ? "device_not_gpu"
+                                    : "matrix_elements_not_above_8401");
+    record_cutensor_svd_decision_event("csvd_wrapper", reason, mps_device,
+                                       num_qubits, svd_rows, svd_columns);
     csvd_wrapper(C, U, S, V, mps_lapack);
   }
 #else

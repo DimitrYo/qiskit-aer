@@ -20,6 +20,7 @@
 #include "framework/utils.hpp"
 
 #include <complex>
+#include <string>
 #include <vector>
 
 #define CHOP_THRESHOLD 1e-16
@@ -106,6 +107,15 @@ void cutensor_csvd_wrapper(cmatrix_t &C, cmatrix_t &U, rvector_t &S,
                            cmatrix_t &V, cudaStream_t &stream,
                            cutensornetHandle_t &handle,
                            cutensornet_workspace_t &workspace);
+
+// Opt-in dispatch diagnostics for research runs.  Unlike the successful-call
+// recorder in svd.cpp, this records every MPS SVD decision so a missing GPU
+// submission can be attributed to a concrete eligibility condition.
+void record_cutensor_svd_decision_event(const std::string &decision,
+                                        const std::string &reason,
+                                        const std::string &device,
+                                        uint_t num_qubits, int64_t rows,
+                                        int64_t columns);
 
 #endif // AER_THRUST_CUDA
 
