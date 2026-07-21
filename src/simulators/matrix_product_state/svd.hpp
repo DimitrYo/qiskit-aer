@@ -62,7 +62,23 @@ void validate_SVdD_result(const cmatrix_t &A, const cmatrix_t &U,
 #include <cutensornet.h>
 #include <vector>
 
-struct cutensornet_workspace_t;
+// Shared cuTensorNet resources for GPU SVD calls.  This type belongs to the
+// AER SVD interface (rather than MPS) because both the SVD implementation and
+// MPS callers use it.
+struct cutensornet_workspace_t {
+  cutensornetWorkspaceDescriptor_t workDesc = nullptr;
+  void *devWork = nullptr;
+  uint64_t devWorkSize = 0;
+  void *hostWork = nullptr;
+  uint64_t hostWorkSize = 0;
+  void *D_A = nullptr;
+  void *D_U = nullptr;
+  void *D_S = nullptr;
+  void *D_V = nullptr;
+  uint64_t maxMatrixSize = 0;
+  bool use_rsvd = false;
+  double truncation_threshold = 0.0;
+};
 
 #define HANDLE_ERROR(x)                                                        \
   {                                                                            \

@@ -364,6 +364,7 @@ void State::set_config(const Config &config) {
   // Set device for SVD
 #ifdef AER_THRUST_CUDA
   MPS::set_mps_device(config.device);
+  qreg_.ensure_cuda_resources();
 #endif // AER_THRUST_CUDA
 }
 

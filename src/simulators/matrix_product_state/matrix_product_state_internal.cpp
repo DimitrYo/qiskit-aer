@@ -632,6 +632,9 @@ void MPS::common_apply_2_qubit_gate(
     q_reg_[A + 1].mul_Gamma_by_right_Lambda(lambda_reg_[A + 1]);
 
 #ifdef AER_THRUST_CUDA
+  // This also protects direct MPS API users that set the device after
+  // constructing their register, rather than entering through State.
+  ensure_cuda_resources();
   MPS_Tensor temp =
       MPS_Tensor::contract(q_reg_[A], lambda_reg_[A], q_reg_[A + 1],
                            MPS::mps_device_, num_qubits_, cublas_handle);
@@ -1776,6 +1779,11 @@ void MPS::initialize_from_statevector_internal(const reg_t &qubits,
 }
 
 void MPS::initialize_from_matrix(uint_t num_qubits, const cmatrix_t &mat) {
+#ifdef AER_THRUST_CUDA
+  // A direct MPS initialization can reach the cuTensorNet SVD path without
+  // first applying a two-qubit gate.
+  ensure_cuda_resources();
+#endif // AER_THRUST_CUDA
   if (!q_reg_.empty())
     q_reg_.clear();
   if (!lambda_reg_.empty())
@@ -1841,8 +1849,10 @@ void MPS::initialize_from_matrix(uint_t num_qubits, const cmatrix_t &mat) {
     if ((num_qubits_ > 13) && (MPS::mps_device_.compare("GPU") == 0) &&
         ((reshaped_matrix.GetRows() * reshaped_matrix.GetColumns()) > 8401)) {
 
+      cutensor_workspace.truncation_threshold =
+          MPS_Tensor::get_truncation_threshold();
       cutensor_csvd_wrapper(reshaped_matrix, U, S, V, cuda_stream,
-                            cutensor_handle);
+                            cutensor_handle, cutensor_workspace);
     } else {
       csvd_wrapper(reshaped_matrix, U, S, V, MPS::mps_lapack_);
     }

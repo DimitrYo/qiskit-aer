@@ -67,23 +67,6 @@ enum Gates {
 enum class Sample_measure_alg { APPLY_MEASURE, PROB, MEASURE_ALL, HEURISTIC };
 enum class MPS_swap_direction { SWAP_LEFT, SWAP_RIGHT };
 
-#ifdef AER_THRUST_CUDA
-struct cutensornet_workspace_t {
-  cutensornetWorkspaceDescriptor_t workDesc = nullptr;
-  void* devWork = nullptr;
-  uint64_t devWorkSize = 0;
-  void* hostWork = nullptr;
-  uint64_t hostWorkSize = 0;
-  void* D_A = nullptr;
-  void* D_U = nullptr;
-  void* D_S = nullptr;
-  void* D_V = nullptr;
-  uint64_t maxMatrixSize = 0;
-  bool use_rsvd = false;
-  double truncation_threshold = 0.0;
-};
-#endif // AER_THRUST_CUDA
-
 //=========================================================================
 // MPS class
 //=========================================================================
@@ -103,13 +86,6 @@ public:
     cuda_stream = NULL;
     cutensor_handle = NULL;
     cublas_handle = NULL;
-    if (mps_device_.compare("GPU") == 0) {
-      cudaStreamCreate(&cuda_stream);
-      cutensornetCreate(&cutensor_handle);
-      cublasCreate(&cublas_handle);
-      cublasSetStream(cublas_handle, cuda_stream);
-      cutensornetCreateWorkspaceDescriptor(cutensor_handle, &cutensor_workspace.workDesc);
-    }
 #endif // AER_THRUST_CUDA
   }
   ~MPS() {
@@ -131,6 +107,27 @@ public:
       cudaStreamDestroy(cuda_stream);
 #endif // AER_THRUST_CUDA
   }
+
+#ifdef AER_THRUST_CUDA
+  // State objects construct their MPS register before State::set_config()
+  // receives the requested simulation device.  Allocate CUDA/cuTensorNet
+  // resources only after that device selection has been applied.
+  void ensure_cuda_resources() {
+    if (mps_device_.compare("GPU") != 0)
+      return;
+
+    if (cuda_stream == NULL)
+      HANDLE_CUDA_ERROR(cudaStreamCreate(&cuda_stream));
+    if (cutensor_handle == NULL)
+      HANDLE_ERROR(cutensornetCreate(&cutensor_handle));
+    if (cublas_handle == NULL)
+      HANDLE_CUBLAS_ERROR(cublasCreate(&cublas_handle));
+    HANDLE_CUBLAS_ERROR(cublasSetStream(cublas_handle, cuda_stream));
+    if (cutensor_workspace.workDesc == NULL)
+      HANDLE_ERROR(cutensornetCreateWorkspaceDescriptor(
+          cutensor_handle, &cutensor_workspace.workDesc));
+  }
+#endif // AER_THRUST_CUDA
 
   //--------------------------------------------------------------------------
   // Function name: initialize
