@@ -723,8 +723,14 @@ void AerState::initialize_qreg_state(
       if (device_ == Device::CPU)
         state_ = std::make_shared<MatrixProductState::State>();
       else // if (device_ == Device::GPU)
+#ifdef AER_THRUST_CUDA
+        // MatrixProductState remains host-resident, but its SVD path can use
+        // CUDA/cuTensorNet after State::set_config receives device=GPU.
+        state_ = std::make_shared<MatrixProductState::State>();
+#else
         throw std::runtime_error("specified method does not support non-CPU "
                                  "device: method=matrix_product_state");
+#endif
     } else if (method_ == Method::stabilizer) {
       if (device_ == Device::CPU)
         state_ = std::make_shared<Stabilizer::State>();
