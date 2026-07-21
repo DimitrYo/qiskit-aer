@@ -22,12 +22,36 @@
 #include <cassert>
 #include <cmath>
 #include <complex>
+#include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 namespace AER {
+
+#ifdef AER_THRUST_CUDA
+// Opt-in L3 evidence hook.  The recorder is intentionally inert unless the
+// caller supplies a path: regular Aer executions must not create research
+// artifacts or incur persistent I/O.  Each successfully submitted cuTensorNet
+// SVD appends one JSONL event, which lets the Python test create a run-scoped
+// ``offload_proof.json`` without inferring execution from configuration.
+void record_cutensor_csvd_event(int64_t rows, int64_t cols) {
+  const char *event_path = std::getenv("AER_CUTENSOR_SVD_EVENTS_PATH");
+  if (event_path == nullptr || *event_path == '\0') {
+    return;
+  }
+  std::ofstream event_stream(event_path, std::ios::out | std::ios::app);
+  if (!event_stream) {
+    std::cerr << "WARNING: unable to record cuTensorNet SVD event at "
+              << event_path << std::endl;
+    return;
+  }
+  event_stream << "{\"event\":\"cutensor_csvd_wrapper\",\"rows\":"
+               << rows << ",\"columns\":" << cols << "}\n";
+}
+#endif // AER_THRUST_CUDA
 
 // default values
 constexpr auto mul_factor = 1e2;
@@ -804,6 +828,7 @@ void cutensor_csvd_wrapper(cmatrix_t &A, cmatrix_t &U, rvector_t &S,
   HANDLE_ERROR(cutensornetTensorSVD(handle, descTensorA, D_A, descTensorU, D_U,
                                     D_S, descTensorV, D_V, svdConfig, NULL, workspace.workDesc,
                                     stream));
+  record_cutensor_csvd_event(rows, cols);
 
   if (svdConfig) {
     HANDLE_ERROR(cutensornetDestroyTensorSVDConfig(svdConfig));
