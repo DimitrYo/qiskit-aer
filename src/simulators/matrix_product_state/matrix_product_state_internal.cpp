@@ -1840,14 +1840,15 @@ void MPS::initialize_from_matrix(uint_t num_qubits, const cmatrix_t &mat) {
     // Even if num_qubits involved in the operation is > 13, still
     // a lot of the matrices are too small to be offloaded, so to determine
     // the size of matrices to offload, we can look at the number of elements
-    // it has. The number of elements `8401` and num_qubits > 13 has been
-    // obtained not on any theoretical basis, but on trial and error.
+    // it has. The default threshold is historical; research calibration may
+    // select an explicit, recorded override before Aer is imported.
     // The number of elements and number of qubits depends solely on
     // difference between the speed of CPU and GPU involved. Even if matrices
     // are big, they are not big enough to make speed of PICe a bottleneck.
     // In this particular case CPU was `Zen+` and GPU was `NVIDIA Ampere`.
     if ((num_qubits_ > 13) && (MPS::mps_device_.compare("GPU") == 0) &&
-        ((reshaped_matrix.GetRows() * reshaped_matrix.GetColumns()) > 8401)) {
+        ((reshaped_matrix.GetRows() * reshaped_matrix.GetColumns()) >
+         cutensor_svd_dispatch_min_elements())) {
 
       cutensor_csvd_wrapper(reshaped_matrix, U, S, V, cuda_stream,
                             cutensor_handle, cutensor_workspace);

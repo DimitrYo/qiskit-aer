@@ -713,22 +713,25 @@ double MPS_Tensor::Decompose(MPS_Tensor &temp, MPS_Tensor &left_gamma,
   // Even if num_qubits involved in the operation is > 13, still
   // a lot of the matrices are too small to be offloaded, so to determine
   // the size of matrices to offload, we can look at the number of elements
-  // it has. The number of elements `8401` and num_qubits > 13 has been
-  // obtained not on any theoretical basis, but on trial and error.
+  // it has. The historical default was obtained empirically on different
+  // hardware; an opt-in environment setting is available for a recorded
+  // calibration experiment while ordinary executions retain that default.
   // The number of elements and number of qubits depends solely on
   // difference between the speed of CPU and GPU involved. Even if matrices
   // are big, they are not big enough to make speed of PICe a bottleneck.
   // In this particular case CPU was `Zen+` and GPU was `NVIDIA Ampere`.
   const int64_t svd_rows = C.GetRows();
   const int64_t svd_columns = C.GetColumns();
+  const uint64_t matrix_element_threshold =
+      cutensor_svd_dispatch_min_elements();
   const bool qubit_gate_passed = num_qubits > 13;
   const bool gpu_device_selected = mps_device.compare("GPU") == 0;
   const bool matrix_gate_passed =
-      (svd_rows * svd_columns) > 8401;
+      (svd_rows * svd_columns) > matrix_element_threshold;
   if (qubit_gate_passed && gpu_device_selected && matrix_gate_passed) {
     record_cutensor_svd_decision_event("cutensor_csvd_wrapper", "eligible",
                                        mps_device, num_qubits, svd_rows,
-                                       svd_columns);
+                                       svd_columns, matrix_element_threshold);
     cutensor_csvd_wrapper(C, U, S, V, cuda_stream, cutensor_handle,
                           cutensor_workspace);
   } else {
@@ -736,9 +739,10 @@ double MPS_Tensor::Decompose(MPS_Tensor &temp, MPS_Tensor &left_gamma,
                              ? "num_qubits_not_above_13"
                              : (!gpu_device_selected
                                     ? "device_not_gpu"
-                                    : "matrix_elements_not_above_8401");
+                                    : "matrix_elements_not_above_threshold");
     record_cutensor_svd_decision_event("csvd_wrapper", reason, mps_device,
-                                       num_qubits, svd_rows, svd_columns);
+                                       num_qubits, svd_rows, svd_columns,
+                                       matrix_element_threshold);
     csvd_wrapper(C, U, S, V, mps_lapack);
   }
 #else

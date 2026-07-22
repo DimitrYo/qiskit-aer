@@ -114,7 +114,13 @@ void record_cutensor_svd_decision_event(const std::string &decision,
                                         const std::string &reason,
                                         const std::string &device,
                                         uint_t num_qubits, int64_t rows,
-                                        int64_t columns);
+                                        int64_t columns,
+                                        uint64_t min_matrix_elements);
+
+// The default preserves the historical PR dispatch gate.  Research runs may
+// set AER_CUTENSOR_SVD_MIN_ELEMENTS before importing Aer to calibrate a
+// hardware-specific crossover without altering normal executions.
+uint64_t cutensor_svd_dispatch_min_elements();
 
 #endif // AER_THRUST_CUDA
 
