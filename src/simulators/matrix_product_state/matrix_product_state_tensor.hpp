@@ -729,7 +729,6 @@ double MPS_Tensor::Decompose(MPS_Tensor &temp, MPS_Tensor &left_gamma,
     record_cutensor_svd_decision_event("cutensor_csvd_wrapper", "eligible",
                                        mps_device, num_qubits, svd_rows,
                                        svd_columns);
-    cutensor_workspace.truncation_threshold = truncation_threshold_;
     cutensor_csvd_wrapper(C, U, S, V, cuda_stream, cutensor_handle,
                           cutensor_workspace);
   } else {
