@@ -23,6 +23,7 @@
 #include <chrono>
 #include <cmath>
 #include <complex>
+#include <cstring>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -39,6 +40,16 @@ constexpr uint64_t kDefaultCuTensorSvdMinElements = 8401;
 bool cutensor_svd_profile_enabled() {
   const char *event_path = std::getenv("AER_CUTENSOR_SVD_PROFILE_PATH");
   return event_path != nullptr && *event_path != '\0';
+}
+
+// The full host-side factor reconstruction is useful when diagnosing a new
+// backend, but it performs an additional O(mnk) CPU matrix multiplication on
+// every GPU SVD.  Keep it available as an explicit diagnostic rather than
+// silently making production GPU calls do work that the default CPU path does
+// not do.
+bool cutensor_svd_result_validation_enabled() {
+  const char *raw = std::getenv("AER_CUTENSOR_SVD_VALIDATE_RESULT");
+  return raw != nullptr && std::strcmp(raw, "1") == 0;
 }
 
 void record_cutensor_csvd_profile_event(
@@ -794,6 +805,7 @@ void cutensor_csvd_wrapper(cmatrix_t &A, cmatrix_t &U, rvector_t &S,
                            cutensornet_workspace_t &workspace) {
   bool transposed = false;
   const bool profile_enabled = cutensor_svd_profile_enabled();
+  const bool validate_result = cutensor_svd_result_validation_enabled();
 
   const int64_t rows = A.GetRows(), cols = A.GetColumns();
 
@@ -801,7 +813,10 @@ void cutensor_csvd_wrapper(cmatrix_t &A, cmatrix_t &U, rvector_t &S,
     transposed = true;
     A = AER::Utils::dagger(A);
   }
-  cmatrix_t A_cpy = A;
+  cmatrix_t A_cpy;
+  if (validate_result) {
+    A_cpy = A;
+  }
 
   const int64_t min_dim = std::min(rows, cols);
   const int64_t lda = std::max(rows, cols);
@@ -995,7 +1010,9 @@ void cutensor_csvd_wrapper(cmatrix_t &A, cmatrix_t &U, rvector_t &S,
   V = cmatrix_t::move_from_buffer(min_dim, min_dim, cutensor_V);
 
   V = AER::Utils::dagger(V);
-  validate_SVD_result(A_cpy, U, S, V);
+  if (validate_result) {
+    validate_SVD_result(A_cpy, U, S, V);
+  }
   if (transposed) {
     std::swap(U, V);
   }
