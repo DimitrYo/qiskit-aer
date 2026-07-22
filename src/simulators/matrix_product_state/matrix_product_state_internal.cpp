@@ -1849,8 +1849,6 @@ void MPS::initialize_from_matrix(uint_t num_qubits, const cmatrix_t &mat) {
     if ((num_qubits_ > 13) && (MPS::mps_device_.compare("GPU") == 0) &&
         ((reshaped_matrix.GetRows() * reshaped_matrix.GetColumns()) > 8401)) {
 
-      cutensor_workspace.truncation_threshold =
-          MPS_Tensor::get_truncation_threshold();
       cutensor_csvd_wrapper(reshaped_matrix, U, S, V, cuda_stream,
                             cutensor_handle, cutensor_workspace);
     } else {
