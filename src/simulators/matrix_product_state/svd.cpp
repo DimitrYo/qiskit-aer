@@ -28,6 +28,7 @@
 #include <stdlib.h>
 
 namespace AER {
+
 // default values
 constexpr auto mul_factor = 1e2;
 constexpr long double tiny_factor = 1e30;
@@ -666,5 +667,182 @@ void lapack_csvd_wrapper(cmatrix_t &A, cmatrix_t &U, rvector_t &S,
     throw std::runtime_error(ss.str());
   }
 }
+
+#ifdef AER_THRUST_CUDA
+void cutensor_csvd_wrapper(cmatrix_t &A, cmatrix_t &U, rvector_t &S,
+                           cmatrix_t &V, cudaStream_t &stream,
+                           cutensornetHandle_t &handle,
+                           cutensornet_workspace_t &workspace) {
+  bool transposed = false;
+
+  const int64_t rows = A.GetRows(), cols = A.GetColumns();
+
+  if (rows < cols) {
+    transposed = true;
+    A = AER::Utils::dagger(A);
+  }
+  cmatrix_t A_cpy = A;
+
+  const int64_t min_dim = std::min(rows, cols);
+  const int64_t lda = std::max(rows, cols);
+
+  U.resize(lda, min_dim);
+  V.resize(min_dim, min_dim);
+  S.resize(min_dim);
+
+  size_t sizeA = A.size() * sizeof(complex_t);
+  size_t sizeU = U.size() * sizeof(complex_t);
+  size_t sizeS = S.size() * sizeof(double);
+  size_t sizeV = V.size() * sizeof(complex_t);
+
+  complex_t *cutensor_A = A.move_to_buffer(), *cutensor_U = U.move_to_buffer(),
+            *cutensor_V = V.move_to_buffer();
+
+  cudaDataType_t typeData = CUDA_C_64F;
+
+  std::vector<int32_t> modesA{'m', 'n'};
+  std::vector<int32_t> modesU{'m', 'x'};
+  std::vector<int32_t> modesV{'x', 'n'};
+
+  double *cutensor_S = (double *)malloc(sizeS);
+
+  // Use pre-allocated device memory to prevent cudaMalloc overhead
+  size_t requiredSize = std::max({sizeA, sizeU, sizeV});
+  if (workspace.maxMatrixSize < requiredSize || workspace.D_A == nullptr) {
+    if (workspace.D_A) cudaFree(workspace.D_A);
+    if (workspace.D_U) cudaFree(workspace.D_U);
+    if (workspace.D_S) cudaFree(workspace.D_S);
+    if (workspace.D_V) cudaFree(workspace.D_V);
+    workspace.maxMatrixSize = requiredSize * 2; // allocate more to avoid frequent reallocations
+    HANDLE_CUDA_ERROR(cudaMalloc((void **)&workspace.D_A, workspace.maxMatrixSize));
+    HANDLE_CUDA_ERROR(cudaMalloc((void **)&workspace.D_U, workspace.maxMatrixSize));
+    HANDLE_CUDA_ERROR(cudaMalloc((void **)&workspace.D_S, workspace.maxMatrixSize));
+    HANDLE_CUDA_ERROR(cudaMalloc((void **)&workspace.D_V, workspace.maxMatrixSize));
+  }
+
+  void *D_A = workspace.D_A;
+  void *D_U = workspace.D_U;
+  void *D_S = workspace.D_S;
+  void *D_V = workspace.D_V;
+
+  HANDLE_CUDA_ERROR(cudaMemcpy(D_A, cutensor_A, sizeA, cudaMemcpyHostToDevice));
+
+  cutensornetTensorDescriptor_t descTensorA;
+  cutensornetTensorDescriptor_t descTensorU;
+  cutensornetTensorDescriptor_t descTensorV;
+
+  const int32_t numModesA = modesA.size();
+  const int32_t numModesU = modesU.size();
+  const int32_t numModesV = modesV.size();
+
+  std::vector<int64_t> extentA{lda, min_dim};     // shape of A
+  std::vector<int64_t> extentU{lda, min_dim};     // shape of U :)
+  std::vector<int64_t> extentV{min_dim, min_dim}; // shape of V
+
+  const int64_t *strides =
+      NULL; // matrices stores the entries in column-major-order.
+
+  HANDLE_ERROR(cutensornetCreateTensorDescriptor(
+      handle, numModesA, extentA.data(), strides, modesA.data(), typeData,
+      &descTensorA));
+  HANDLE_ERROR(cutensornetCreateTensorDescriptor(
+      handle, numModesU, extentU.data(), strides, modesU.data(), typeData,
+      &descTensorU));
+  HANDLE_ERROR(cutensornetCreateTensorDescriptor(
+      handle, numModesV, extentV.data(), strides, modesV.data(), typeData,
+      &descTensorV));
+
+  HANDLE_ERROR(cutensornetWorkspaceComputeSVDSizes(
+      handle, descTensorA, descTensorU, descTensorV, NULL, workspace.workDesc));
+  int64_t hostWorkspaceSize, deviceWorkspaceSize;
+  HANDLE_ERROR(cutensornetWorkspaceGetMemorySize(
+      handle, workspace.workDesc, CUTENSORNET_WORKSIZE_PREF_RECOMMENDED,
+      CUTENSORNET_MEMSPACE_DEVICE, CUTENSORNET_WORKSPACE_SCRATCH,
+      &deviceWorkspaceSize));
+  HANDLE_ERROR(cutensornetWorkspaceGetMemorySize(
+      handle, workspace.workDesc, CUTENSORNET_WORKSIZE_PREF_RECOMMENDED,
+      CUTENSORNET_MEMSPACE_HOST, CUTENSORNET_WORKSPACE_SCRATCH,
+      &hostWorkspaceSize));
+
+  if (deviceWorkspaceSize > workspace.devWorkSize) {
+    if (workspace.devWork) cudaFree(workspace.devWork);
+    HANDLE_CUDA_ERROR(cudaMalloc(&workspace.devWork, deviceWorkspaceSize));
+    workspace.devWorkSize = deviceWorkspaceSize;
+  }
+  if (hostWorkspaceSize > workspace.hostWorkSize) {
+    if (workspace.hostWork) free(workspace.hostWork);
+    workspace.hostWork = malloc(hostWorkspaceSize);
+    workspace.hostWorkSize = hostWorkspaceSize;
+  }
+  
+  void *devWork = workspace.devWork;
+  void *hostWork = workspace.hostWork;
+
+  HANDLE_ERROR(cutensornetWorkspaceSetMemory(
+      handle, workspace.workDesc, CUTENSORNET_MEMSPACE_DEVICE,
+      CUTENSORNET_WORKSPACE_SCRATCH, devWork, deviceWorkspaceSize));
+  HANDLE_ERROR(cutensornetWorkspaceSetMemory(
+      handle, workspace.workDesc, CUTENSORNET_MEMSPACE_HOST,
+      CUTENSORNET_WORKSPACE_SCRATCH, hostWork, hostWorkspaceSize));
+
+  // Requesting SVD with optional Truncation Config & rSVD algorithm
+  cutensornetTensorSVDConfig_t svdConfig = NULL;
+  HANDLE_ERROR(cutensornetCreateTensorSVDConfig(handle, &svdConfig));
+
+  if (workspace.truncation_threshold > 0.0) {
+    double rel_cutoff = workspace.truncation_threshold;
+    HANDLE_ERROR(cutensornetTensorSVDConfigSetAttribute(
+        handle, svdConfig, CUTENSORNET_TENSOR_SVD_CONFIG_REL_CUTOFF, &rel_cutoff, sizeof(rel_cutoff)));
+  }
+
+  if (workspace.use_rsvd) {
+    cutensornetTensorSVDAlgo_t algo = CUTENSORNET_TENSOR_SVD_ALGO_GESVDR;
+    HANDLE_ERROR(cutensornetTensorSVDConfigSetAttribute(
+        handle, svdConfig, CUTENSORNET_TENSOR_SVD_CONFIG_ALGO, &algo, sizeof(algo)));
+  }
+
+  HANDLE_ERROR(cutensornetTensorSVD(handle, descTensorA, D_A, descTensorU, D_U,
+                                    D_S, descTensorV, D_V, svdConfig, NULL, workspace.workDesc,
+                                    stream));
+
+  if (svdConfig) {
+    HANDLE_ERROR(cutensornetDestroyTensorSVDConfig(svdConfig));
+  }
+
+  HANDLE_CUDA_ERROR(
+      cudaMemcpyAsync(cutensor_U, D_U, sizeU, cudaMemcpyDeviceToHost));
+  HANDLE_CUDA_ERROR(
+      cudaMemcpyAsync(cutensor_S, D_S, sizeS, cudaMemcpyDeviceToHost));
+  HANDLE_CUDA_ERROR(
+      cudaMemcpyAsync(cutensor_V, D_V, sizeV, cudaMemcpyDeviceToHost));
+
+  S.clear();
+  for (int i = 0; i < min_dim; i++)
+    S.push_back(cutensor_S[i]);
+
+  A = cmatrix_t::move_from_buffer(lda, min_dim, cutensor_A);
+  U = cmatrix_t::move_from_buffer(lda, min_dim, cutensor_U);
+  V = cmatrix_t::move_from_buffer(min_dim, min_dim, cutensor_V);
+
+  V = AER::Utils::dagger(V);
+  validate_SVD_result(A_cpy, U, S, V);
+  if (transposed) {
+    std::swap(U, V);
+  }
+
+  /***************
+   * Free resources
+   ****************/
+
+  HANDLE_ERROR(cutensornetDestroyTensorDescriptor(descTensorA));
+  HANDLE_ERROR(cutensornetDestroyTensorDescriptor(descTensorU));
+  HANDLE_ERROR(cutensornetDestroyTensorDescriptor(descTensorV));
+  // DO NOT destroy workDesc here, it is cached in workspace
+
+  if (cutensor_S)
+    free(cutensor_S);
+  // DO NOT free D_A, D_U, D_S, D_V, devWork, hostWork here, they are cached
+}
+#endif // AER_THRUST_CUDA
 
 } // namespace AER

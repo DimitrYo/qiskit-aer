@@ -15,12 +15,12 @@
 #ifndef _aer_matrix_product_state_hpp_
 #define _aer_matrix_product_state_hpp_
 
-#include <cstdarg>
-
 #include "framework/json.hpp"
 #include "framework/operations.hpp"
 #include "framework/utils.hpp"
 #include "matrix_product_state_tensor.hpp"
+#include <cstdarg>
+#include <string>
 
 namespace AER {
 namespace MatrixProductState {
@@ -67,6 +67,23 @@ enum Gates {
 enum class Sample_measure_alg { APPLY_MEASURE, PROB, MEASURE_ALL, HEURISTIC };
 enum class MPS_swap_direction { SWAP_LEFT, SWAP_RIGHT };
 
+#ifdef AER_THRUST_CUDA
+struct cutensornet_workspace_t {
+  cutensornetWorkspaceDescriptor_t workDesc = nullptr;
+  void* devWork = nullptr;
+  uint64_t devWorkSize = 0;
+  void* hostWork = nullptr;
+  uint64_t hostWorkSize = 0;
+  void* D_A = nullptr;
+  void* D_U = nullptr;
+  void* D_S = nullptr;
+  void* D_V = nullptr;
+  uint64_t maxMatrixSize = 0;
+  bool use_rsvd = false;
+  double truncation_threshold = 0.0;
+};
+#endif // AER_THRUST_CUDA
+
 //=========================================================================
 // MPS class
 //=========================================================================
@@ -81,8 +98,39 @@ enum class MPS_swap_direction { SWAP_LEFT, SWAP_RIGHT };
 
 class MPS {
 public:
-  MPS(uint_t num_qubits = 0) : num_qubits_(num_qubits) {}
-  ~MPS() {}
+  MPS(uint_t num_qubits = 0) : num_qubits_(num_qubits) {
+#ifdef AER_THRUST_CUDA
+    cuda_stream = NULL;
+    cutensor_handle = NULL;
+    cublas_handle = NULL;
+    if (mps_device_.compare("GPU") == 0) {
+      cudaStreamCreate(&cuda_stream);
+      cutensornetCreate(&cutensor_handle);
+      cublasCreate(&cublas_handle);
+      cublasSetStream(cublas_handle, cuda_stream);
+      cutensornetCreateWorkspaceDescriptor(cutensor_handle, &cutensor_workspace.workDesc);
+    }
+#endif // AER_THRUST_CUDA
+  }
+  ~MPS() {
+#ifdef AER_THRUST_CUDA
+    if (cutensor_handle) {
+      if (cutensor_workspace.workDesc)
+        cutensornetDestroyWorkspaceDescriptor(cutensor_workspace.workDesc);
+      if (cutensor_workspace.devWork) cudaFree(cutensor_workspace.devWork);
+      if (cutensor_workspace.hostWork) free(cutensor_workspace.hostWork); // or cudaFreeHost
+      if (cutensor_workspace.D_A) cudaFree(cutensor_workspace.D_A);
+      if (cutensor_workspace.D_U) cudaFree(cutensor_workspace.D_U);
+      if (cutensor_workspace.D_S) cudaFree(cutensor_workspace.D_S);
+      if (cutensor_workspace.D_V) cudaFree(cutensor_workspace.D_V);
+      cutensornetDestroy(cutensor_handle);
+    }
+    if (cublas_handle)
+      cublasDestroy(cublas_handle);
+    if (cuda_stream)
+      cudaStreamDestroy(cuda_stream);
+#endif // AER_THRUST_CUDA
+  }
 
   //--------------------------------------------------------------------------
   // Function name: initialize
@@ -321,6 +369,11 @@ public:
   }
 
   static void set_mps_lapack_svd(bool mps_lapack) { mps_lapack_ = mps_lapack; }
+#ifdef AER_THRUST_CUDA
+  static void set_mps_device(std::string mps_device) {
+    mps_device_ = mps_device;
+  }
+#endif // AER_THRUST_CUDA
 
   static uint_t get_omp_threads() { return omp_threads_; }
   static uint_t get_omp_threshold() { return omp_threshold_; }
@@ -544,6 +597,13 @@ private:
   std::vector<MPS_Tensor> q_reg_;
   std::vector<rvector_t> lambda_reg_;
 
+#ifdef AER_THRUST_CUDA
+  cudaStream_t cuda_stream;
+  cutensornetHandle_t cutensor_handle;
+  cublasHandle_t cublas_handle;
+  cutensornet_workspace_t cutensor_workspace;
+#endif // AER_THRUST_CUDA
+
   struct ordering {
     // order_ stores the current ordering of the qubits,
     // location_ stores the location of each qubit in the vector. It is derived
@@ -570,6 +630,9 @@ private:
   static bool mps_log_data_;
   static MPS_swap_direction mps_swap_direction_;
   static bool mps_lapack_;
+#ifdef AER_THRUST_CUDA
+  static std::string mps_device_;
+#endif // AER_THRUST_CUDA
 };
 
 inline std::ostream &operator<<(std::ostream &out, const rvector_t &vec) {
