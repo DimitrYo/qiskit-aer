@@ -20,6 +20,7 @@
 #include "framework/utils.hpp"
 
 #include <complex>
+#include <string>
 #include <vector>
 
 #define CHOP_THRESHOLD 1e-16
@@ -54,6 +55,74 @@ void validate_SVD_result(const cmatrix_t &A, const cmatrix_t &U,
                          const rvector_t &S, const cmatrix_t &V);
 void validate_SVdD_result(const cmatrix_t &A, const cmatrix_t &U,
                           const rvector_t &S, const cmatrix_t &V);
+
+#ifdef AER_THRUST_CUDA
+
+#include <cuda.h>
+#include <cuda_runtime.h>
+#include <cutensornet.h>
+#include <vector>
+
+// Shared cuTensorNet resources for GPU SVD calls.  This type belongs to the
+// AER SVD interface (rather than MPS) because both the SVD implementation and
+// MPS callers use it.
+struct cutensornet_workspace_t {
+  cutensornetWorkspaceDescriptor_t workDesc = nullptr;
+  void *devWork = nullptr;
+  uint64_t devWorkSize = 0;
+  void *hostWork = nullptr;
+  uint64_t hostWorkSize = 0;
+  void *D_A = nullptr;
+  void *D_U = nullptr;
+  void *D_S = nullptr;
+  void *D_V = nullptr;
+  uint64_t maxMatrixSize = 0;
+  bool use_rsvd = false;
+};
+
+#define HANDLE_ERROR(x)                                                        \
+  {                                                                            \
+    const auto err = x;                                                        \
+    if (err != CUTENSORNET_STATUS_SUCCESS) {                                   \
+      std::stringstream str;                                                   \
+      str << "ERROR TensorNet::contractor : "                                  \
+          << cutensornetGetErrorString(err);                                   \
+      throw std::runtime_error(str.str());                                     \
+    }                                                                          \
+  };
+
+#define HANDLE_CUDA_ERROR(x)                                                   \
+  {                                                                            \
+    const auto err = x;                                                        \
+    if (err != cudaSuccess) {                                                  \
+      std::stringstream str;                                                   \
+      str << "ERROR TensorNet::contractor : " << cudaGetErrorString(err);      \
+      throw std::runtime_error(str.str());                                     \
+    }                                                                          \
+  };
+
+// cutensor call
+void cutensor_csvd_wrapper(cmatrix_t &C, cmatrix_t &U, rvector_t &S,
+                           cmatrix_t &V, cudaStream_t &stream,
+                           cutensornetHandle_t &handle,
+                           cutensornet_workspace_t &workspace);
+
+// Opt-in dispatch diagnostics for research runs.  Unlike the successful-call
+// recorder in svd.cpp, this records every MPS SVD decision so a missing GPU
+// submission can be attributed to a concrete eligibility condition.
+void record_cutensor_svd_decision_event(const std::string &decision,
+                                        const std::string &reason,
+                                        const std::string &device,
+                                        uint_t num_qubits, int64_t rows,
+                                        int64_t columns,
+                                        uint64_t min_matrix_elements);
+
+// The default preserves the historical PR dispatch gate.  Research runs may
+// set AER_CUTENSOR_SVD_MIN_ELEMENTS before importing Aer to calibrate a
+// hardware-specific crossover without altering normal executions.
+uint64_t cutensor_svd_dispatch_min_elements();
+
+#endif // AER_THRUST_CUDA
 
 //-------------------------------------------------------------------------
 } // end namespace AER
